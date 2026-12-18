@@ -1,0 +1,9 @@
+{
+  "name": "device-spoofer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Manifest V3 extension that gives each browser profile a coherent device fingerprint",
+  "scripts": { "test": "node test.mjs" },
+  "license": "MIT",
+  "devDependencies": { "playwright": "^1.66.1" }
+}
