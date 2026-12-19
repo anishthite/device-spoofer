@@ -2,29 +2,31 @@
 
 A small Manifest V3 Chrome extension that gives each browser profile its own coherent device fingerprint, so sites that gate on "device" see each profile as a separate machine.
 
-Built for Chromium browsers that load Chrome Web Store / unpacked extensions — Dia, Chrome, Arc, Edge. **Manifest V3 only** (Dia dropped V2 in 1.17).
+Built for Chromium browsers that load unpacked extensions — Dia, Chrome, Arc, Edge. **Manifest V3 only** (Dia dropped V2 in 1.17).
 
 ## What it changes
 
+Both what JS sees **and** what the server receives (via `declarativeNetRequest`), kept in sync:
+
 | Signal | How |
 |---|---|
-| `navigator.userAgent` | One of 4 coherent templates (Windows / macOS) at the real Chrome major version |
-| `navigator.platform` | Matches the UA (`Win32` / `MacIntel`) |
-| `navigator.userAgentData` | `platform`, `brands`, `getHighEntropyValues()` kept in sync with the UA |
+| `User-Agent` header + `navigator.userAgent` | Coherent Windows/macOS template, per-profile build digits |
+| `Sec-CH-UA`, `Sec-CH-UA-Platform`, `Sec-CH-UA-Mobile` | Matches the UA template |
+| `navigator.platform`, `userAgentData.platform/brands/getHighEntropyValues` | Matches the UA template (arch, platformVersion too) |
 | `navigator.hardwareConcurrency`, `deviceMemory` | Picked with the template |
-| `screen.*` | Picked with the template |
+| `screen.*`, `devicePixelRatio` | Picked with the template (macOS → 2x) |
 | WebGL `UNMASKED_VENDOR/RENDERER` | Picked with the template (e.g. `Apple M2 Pro`, `NVIDIA GeForce GTX 1650`) |
 | Canvas `toDataURL` / `getImageData` | Deterministic per-profile 1-pixel noise |
 
-The seed is stored in `localStorage.__ds_seed`, so it is **per profile** and per origin, and clearing site data re-rolls the identity.
+The seed is stored in `localStorage.__ds_seed` (per origin, per profile); clearing site data re-rolls the identity. The background worker keeps a `declarativeNetRequest` session rule per origin matching that origin's seed, so headers and JS agree.
 
-## What it can't change
+## Known limits
 
-- TLS / HTTP2 fingerprint (JA3/JA4) — extension APIs can't reach it.
-- IP address.
-- HTTP request headers beyond what the page sets (the server-side `User-Agent` header may disagree with the JS one).
-
-If a site hashes TLS or trusts the header, this extension won't fool it; use a different browser binary or an anti-detect browser instead.
+- **TLS / HTTP2 fingerprint (JA3/JA4)** — extension APIs can't change it. Different browsers/builds still differ there.
+- **IP address** — unchanged.
+- **`uaFullVersion`** in `getHighEntropyValues()` still reports the real full version (major matches).
+- **First request to a new origin** goes out with host headers; the header rule applies from the second request onward (the content script has to load once to learn the origin's seed).
+- Headless Chromium reports `HeadlessChrome` in `navigator.userAgent` to content scripts; no effect in real Dia/Chrome.
 
 ## Install (unpacked, Dia or Chrome)
 
@@ -40,14 +42,7 @@ npx playwright install chromium
 node test.mjs
 ```
 
-The test opens two fresh profiles and asserts:
-
-- UA is no longer the host Linux UA, and agrees with `navigator.platform` and `userAgentData.platform`
-- WebGL renderer is not SwiftShader
-- Screen is not the default 1280×720
-- The fingerprint is identical across a reload in the same profile
-- Canvas differs between two profiles
-- UA/GPU/screen differ between two profiles
+13 assertions across two fresh profiles: UA off Linux, UA agrees with `navigator.platform` + client hints, server `User-Agent` and `Sec-CH-UA-Platform` match JS, GPU off SwiftShader, screen off default, stable across reload, canvas differs across profiles, server headers not identical across profiles, macOS template reports Apple GPU.
 
 ## Manual check
 
